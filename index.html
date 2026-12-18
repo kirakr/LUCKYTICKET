@@ -8,24 +8,27 @@
 <style>
 :root{--bg:#1b100b;--ink:#f6e9d8;--red:#ff5a47;--gold:#ffd25a;--mute:#a58b78}
 *{box-sizing:border-box}
-html{scrollbar-gutter:stable;overflow-y:scroll}
+html{height:100%;overflow:hidden}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;-webkit-tap-highlight-color:transparent}
-body{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:max(12px,env(safe-area-inset-top)) 12px max(24px,env(safe-area-inset-bottom))}
+body{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;align-items:center;padding:max(8px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom))}
 .col{width:min(92vw,380px)}
-.top{text-align:center;padding:6px 0 10px;height:150px;overflow:hidden}
-.cw{position:relative}
+.top{flex:none;text-align:center;padding:2px 0 4px}
+.stage{flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+.cw{position:relative;width:360px;height:560px}
+.bot{flex:none;padding-top:6px}
 .lbl{font-size:12px;color:var(--mute);letter-spacing:.08em}
 #cnt{height:1.15em;overflow:hidden;white-space:nowrap;font-size:clamp(30px,9.5vw,42px);font-weight:900;color:var(--red);font-variant-numeric:tabular-nums;line-height:1.1;text-shadow:0 0 18px rgba(255,90,71,.35);}
 #cnt small{font-size:.38em;margin-left:4px;color:var(--ink)}
-.found{height:1.8em;line-height:1.8em;margin-top:4px;font-size:15px}
+.found{height:1.8em;line-height:1.8em;margin-top:2px;font-size:15px}
 .found b{color:var(--gold);font-size:22px}
-#cv{width:100%;aspect-ratio:360/560;touch-action:none;cursor:grab;display:block;border-radius:10px;filter:drop-shadow(0 14px 22px rgba(0,0,0,.55))}
-#win{display:none;position:absolute;left:6%;right:6%;top:50%;transform:translateY(-50%);z-index:5;margin:0;padding:14px;background:#2a1710;box-shadow:0 10px 30px rgba(0,0,0,.6);border:2px solid var(--gold);border-radius:10px;text-align:center;background:rgba(255,210,90,.1);color:var(--gold);font-weight:900;font-size:17px;line-height:1.5;cursor:pointer}
+#cv{width:100%;height:100%;touch-action:none;cursor:grab;display:block;border-radius:10px;filter:drop-shadow(0 14px 22px rgba(0,0,0,.55))}
+#win{display:none;position:absolute;left:6%;right:6%;top:50%;transform:translateY(-50%);z-index:5;margin:0;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.6);border:2px solid var(--gold);border-radius:10px;text-align:center;background:#3a2a10;color:var(--gold);font-weight:900;font-size:17px;line-height:1.5;cursor:pointer}
 button{font:inherit;font-weight:700;font-size:14px;padding:10px 8px;border-radius:8px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;min-width:96px}
 button:disabled{opacity:.3;cursor:default}
-button.p{background:var(--ink);color:var(--bg);width:100%;margin-top:10px}
+button.p{background:var(--ink);color:var(--bg);width:100%;padding:8px}
 button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.note{margin-top:14px;font-size:11px;line-height:1.7;color:var(--mute)}
+.note{margin:8px 0 0;font-size:11px;line-height:1.6;color:var(--mute)}
+@media (max-height:760px){.note{display:none}}
 @media (prefers-reduced-motion:reduce){#cv{filter:none}}
 </style>
 </head>
@@ -35,8 +38,8 @@ button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
   <div id="cnt">0<small>本</small></div>
   <div class="found">金のチケット <b id="found">0</b> 枚</div>
 </div>
-<div class="col cw"><div id="win"></div><canvas id="cv" aria-label="板チョコ。端をつかんでめくり、ブロックをタップして食べる"></canvas></div>
-<div class="col">
+<div class="stage" id="stage"><div class="cw" id="cw"><div id="win"></div><canvas id="cv" aria-label="板チョコ。端をつかんでめくり、ブロックをタップして食べる"></canvas></div></div>
+<div class="col bot">
   <button id="share" class="p">Xに投稿</button>
   <p class="note">金のチケットが入っている確率は、1本あたり 1 / 270,000,000。包み紙と銀紙をめくると、当たりなら金のチケットが顔を出します。ハズレなら、ブロックを1粒ずつ食べると次の1本が出てきます。音が鳴ります。</p>
 </div>
@@ -299,6 +302,13 @@ $('#share').onclick=()=>{
   window.open('https://twitter.com/intent/tweet?text='+encodeURIComponent(t)+'&url='+encodeURIComponent(location.href.split('?')[0]),'_blank');
 };
 
+function fit(){
+  const st=$('#stage'),k=Math.min(st.clientWidth/W,st.clientHeight/H,380/W);
+  const cw=$('#cw');cw.style.width=W*k+'px';cw.style.height=H*k+'px';
+  $('#win').style.fontSize=Math.max(12,17*Math.min(1,k*1.1))+'px';
+}
+fit();addEventListener('resize',fit);addEventListener('orientationchange',fit);
+if(window.ResizeObserver)new ResizeObserver(fit).observe($('#stage'));
 nextBar();S.slide=0;ui();
 </script>
 </body>
