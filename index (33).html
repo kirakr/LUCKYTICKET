@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>金のチケットを引け</title>
+<meta name="description" content="2億7000万分の1の金のチケットを探すだけのゲーム。板チョコをペリペリ開けて、1粒ずつ食べて、針の穴を探せ。">
+<style>
+:root{--bg:#1b100b;--ink:#f6e9d8;--red:#ff5a47;--gold:#ffd25a;--mute:#a58b78}
+*{box-sizing:border-box}
+html{scrollbar-gutter:stable;overflow-y:scroll}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;-webkit-tap-highlight-color:transparent}
+body{min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:max(12px,env(safe-area-inset-top)) 12px max(24px,env(safe-area-inset-bottom))}
+.col{width:min(92vw,380px)}
+.top{text-align:center;padding:6px 0 10px;height:150px;overflow:hidden}
+.cw{position:relative}
+.lbl{font-size:12px;color:var(--mute);letter-spacing:.08em}
+#cnt{height:1.15em;overflow:hidden;white-space:nowrap;font-size:clamp(30px,9.5vw,42px);font-weight:900;color:var(--red);font-variant-numeric:tabular-nums;line-height:1.1;text-shadow:0 0 18px rgba(255,90,71,.35);}
+#cnt small{font-size:.38em;margin-left:4px;color:var(--ink)}
+.found{height:1.8em;line-height:1.8em;margin-top:4px;font-size:15px}
+.found b{color:var(--gold);font-size:22px}
+#cv{width:100%;aspect-ratio:360/560;touch-action:none;cursor:grab;display:block;border-radius:10px;filter:drop-shadow(0 14px 22px rgba(0,0,0,.55))}
+#win{display:none;position:absolute;left:6%;right:6%;top:50%;transform:translateY(-50%);z-index:5;margin:0;padding:14px;background:#2a1710;box-shadow:0 10px 30px rgba(0,0,0,.6);border:2px solid var(--gold);border-radius:10px;text-align:center;background:rgba(255,210,90,.1);color:var(--gold);font-weight:900;font-size:17px;line-height:1.5;cursor:pointer}
+button{font:inherit;font-weight:700;font-size:14px;padding:10px 8px;border-radius:8px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;min-width:96px}
+button:disabled{opacity:.3;cursor:default}
+button.p{background:var(--ink);color:var(--bg);width:100%;margin-top:10px}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.note{margin-top:14px;font-size:11px;line-height:1.7;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){#cv{filter:none}}
+</style>
+</head>
+<body>
+<div class="col top">
+  <div class="lbl">いままでに開けた板チョコ</div>
+  <div id="cnt">0<small>本</small></div>
+  <div class="found">金のチケット <b id="found">0</b> 枚</div>
+</div>
+<div class="col cw"><div id="win"></div><canvas id="cv" aria-label="板チョコ。端をつかんでめくり、ブロックをタップして食べる"></canvas></div>
+<div class="col">
+  <button id="share" class="p">Xに投稿</button>
+  <p class="note">金のチケットが入っている確率は、1本あたり 1 / 270,000,000。包み紙と銀紙をめくると、当たりなら金のチケットが顔を出します。ハズレなら、ブロックを1粒ずつ食べると次の1本が出てきます。音が鳴ります。</p>
+</div>
+
+<script>
+const W=360,H=560,M=14,ODDS=270000000;
+const $=s=>document.querySelector(s);
+const cv=$('#cv'),ctx=cv.getContext('2d'),dpr=Math.min(devicePixelRatio||1,2);
+cv.width=W*dpr;cv.height=H*dpr;
+const RC=[[M,M],[W-M,M],[W-M,H-M],[M,H-M]];
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const KEY='gt_pure_v1';
+let SV={mine:0,wins:0};
+try{SV=Object.assign(SV,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({mine:SV.mine,wins:SV.wins}))}catch(e){}};
+function ui(){
+  $('#cnt').innerHTML=SV.mine.toLocaleString('ja-JP')+'<small>本</small>';
+  $('#found').textContent=SV.wins;
+}
+
+/* ---------- 音 ---------- */
+let ac,gn,ft,nb;
+function audio(){
+  if(ac)return;
+  ac=new(window.AudioContext||window.webkitAudioContext)();
+  nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
+  const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const s=ac.createBufferSource();s.buffer=nb;s.loop=true;
+  ft=ac.createBiquadFilter();ft.type='bandpass';ft.Q.value=.7;
+  gn=ac.createGain();gn.gain.value=0;
+  s.connect(ft);ft.connect(gn);gn.connect(ac.destination);s.start();
+}
+function rustle(v,foil){
+  if(!ac)return;
+  ft.frequency.value=foil?4800:2000;
+  gn.gain.setTargetAtTime(Math.min(v*.22,.5)*(foil?1:.8),ac.currentTime,.03);
+  if(v>.6&&Math.random()<.5)click(foil?.35:.22,foil?6000:2500);
+}
+function click(vol,fr){
+  if(!ac)return;
+  const s=ac.createBufferSource();s.buffer=nb;
+  const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=fr||3000;
+  const g=ac.createGain(),t=ac.currentTime;
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+rnd(.012,.04));
+  s.connect(f);f.connect(g);g.connect(ac.destination);s.start(t,Math.random()*1.5,.06);
+}
+const hush=()=>{if(ac)gn.gain.setTargetAtTime(0,ac.currentTime,.05)};
+function tone(fq,t0,dur,type,vol){
+  if(!ac)return;
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.value=fq;
+  g.gain.setValueAtTime(0,ac.currentTime+t0);
+  g.gain.linearRampToValueAtTime(vol,ac.currentTime+t0+.02);
+  g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t0+dur);
+  o.connect(g);g.connect(ac.destination);o.start(ac.currentTime+t0);o.stop(ac.currentTime+t0+dur+.05);
+}
+const fanfare=()=>[523,659,784,1047,1319,1568].forEach((f,i)=>{tone(f,i*.11,.9,'triangle',.18);tone(f*2,i*.11,.5,'sine',.06)});
+const snap=()=>{click(.9,800);tone(120,0,.12,'sine',.25)};
+const rip=()=>{for(let i=0;i<6;i++)setTimeout(()=>click(.5,2500),i*18)};
+
+/* ---------- リアルな質感: 包み紙・銀紙・板チョコ ---------- */
+function cnv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+const NT=(()=>{const c=cnv(128,128),x=c.getContext('2d'),d=x.createImageData(128,128);
+  for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=26}
+  x.putImageData(d,0,0);return x.createPattern(c,'repeat')})();
+function grain(x,w,h,a){x.save();x.globalAlpha=a;x.fillStyle=NT;x.fillRect(0,0,w,h);x.restore()}
+function rr(x,w,h,r){x.beginPath();x.roundRect(M,M,w,h,r)}
+function mkLayer(kind){
+  const c=cnv(W,H),x=c.getContext('2d');
+  rr(x,W-2*M,H-2*M,10);x.save();x.clip();
+  if(kind==='paper'){
+    let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#b3202a');g.addColorStop(.5,'#9a141d');g.addColorStop(1,'#7c0e16');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+    x.strokeStyle='#e9bf5a';x.lineWidth=3;x.strokeRect(34,48,W-68,H-96);
+    x.lineWidth=1;x.strokeRect(42,56,W-84,H-112);
+    x.textAlign='center';
+    x.font='700 15px "Hiragino Mincho ProN","Yu Mincho",serif';x.fillStyle='#f4d88a';
+    x.fillText('M I L K   C H O C O L A T E',W/2,100);
+    g=x.createLinearGradient(0,150,0,330);g.addColorStop(0,'#fff1b8');g.addColorStop(.5,'#e6b640');g.addColorStop(1,'#a8741a');
+    x.font='900 108px "Hiragino Mincho ProN","Yu Mincho",serif';
+    x.lineWidth=7;x.strokeStyle='rgba(60,5,8,.75)';x.strokeText('板',W/2,250);x.strokeText('チョコ',W/2,360);
+    x.fillStyle=g;x.fillText('板',W/2,250);x.fillText('チョコ',W/2,360);
+    x.fillStyle='#e9bf5a';x.fillRect(70,400,W-140,3);x.fillRect(70,408,W-140,1);
+    x.font='700 13px "Hiragino Mincho ProN","Yu Mincho",serif';x.fillStyle='#f4d88a';
+    x.fillText('GOLDEN TICKET × 5  /  1 IN 270,000,000',W/2,440);
+    x.font='700 12px serif';x.fillText('NET 50g',W/2,470);
+    for(const y of [24,H-24]){x.fillStyle='rgba(0,0,0,.18)';x.fillRect(0,y-10,W,20);x.fillStyle='rgba(255,255,255,.12)';x.fillRect(0,y-10,W,1)}
+    grain(x,W,H,.9);
+    g=x.createLinearGradient(0,0,W,H*.6);g.addColorStop(0,'rgba(255,255,255,.22)');g.addColorStop(.3,'rgba(255,255,255,0)');g.addColorStop(.7,'rgba(255,255,255,.08)');g.addColorStop(1,'rgba(0,0,0,.18)');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+    for(let i=0;i<40;i++){x.strokeStyle=Math.random()<.5?'rgba(255,255,255,.08)':'rgba(0,0,0,.14)';x.lineWidth=rnd(.5,1.2);const a=rnd(0,W),b=rnd(0,H);x.beginPath();x.moveTo(a,b);x.lineTo(a+rnd(-50,50),b+rnd(-30,30));x.stroke()}
+  }else{
+    const g=x.createLinearGradient(0,0,W,H);g.addColorStop(0,'#eceef2');g.addColorStop(.35,'#a4a7b1');g.addColorStop(.6,'#f4f5f9');g.addColorStop(1,'#92959f');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+    for(let i=0;i<46;i++){x.beginPath();x.moveTo(rnd(0,W),rnd(0,H));x.lineTo(rnd(0,W),rnd(0,H));x.lineTo(rnd(0,W),rnd(0,H));x.closePath();
+      x.fillStyle=Math.random()<.5?`rgba(255,255,255,${rnd(.05,.18)})`:`rgba(30,35,60,${rnd(.04,.12)})`;x.fill()}
+    for(let i=0;i<460;i++){x.strokeStyle=Math.random()<.5?`rgba(255,255,255,${rnd(.15,.5)})`:`rgba(40,40,60,${rnd(.08,.25)})`;
+      x.lineWidth=rnd(.4,1.8);const a=rnd(0,W),b=rnd(0,H),l=rnd(10,90),t=rnd(0,6.28);
+      x.beginPath();x.moveTo(a,b);x.lineTo(a+Math.cos(t)*l,b+Math.sin(t)*l);x.stroke()}
+    grain(x,W,H,.5);
+  }
+  x.restore();
+  x.strokeStyle='rgba(0,0,0,.3)';x.lineWidth=1;rr(x,W-2*M,H-2*M,10);x.stroke();
+  return c;
+}
+const L={paper:mkLayer('paper'),foil:mkLayer('foil')};
+const COLS=3,ROWS=5,GAP=7,BW=(W-2*M-GAP*(COLS+1))/COLS,BH=(H-2*M-GAP*(ROWS+1))/ROWS;
+const BLK=(()=>{
+  const sc=2,c=cnv(BW*sc,BH*sc),x=c.getContext('2d');x.scale(sc,sc);
+  const b=6,w=BW,h=BH;
+  x.beginPath();x.roundRect(0,0,w,h,6);x.save();x.clip();
+  const poly=(pts,col)=>{x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.closePath();x.fillStyle=col;x.fill()};
+  poly([[0,0],[w,0],[w-b,b],[b,b]],'#9a6240');
+  poly([[0,0],[b,b],[b,h-b],[0,h]],'#82502f');
+  poly([[w,0],[w,h],[w-b,h-b],[w-b,b]],'#3b1d0e');
+  poly([[0,h],[b,h-b],[w-b,h-b],[w,h]],'#2a1308');
+  let g=x.createLinearGradient(b,b,w-b,h-b);g.addColorStop(0,'#6f3d22');g.addColorStop(1,'#4d2714');
+  x.fillStyle=g;x.fillRect(b,b,w-2*b,h-2*b);
+  x.save();x.translate(b,b);x.beginPath();x.rect(0,0,w-2*b,h-2*b);x.clip();grain(x,w,h,.5);x.restore();
+  g=x.createRadialGradient(w*.3,h*.25,2,w*.3,h*.25,w*.75);g.addColorStop(0,'rgba(255,225,190,.34)');g.addColorStop(1,'rgba(255,225,190,0)');
+  x.fillStyle=g;x.fillRect(b,b,w-2*b,h-2*b);
+  x.font='900 9px serif';x.textAlign='center';x.textBaseline='middle';
+  x.fillStyle='rgba(0,0,0,.45)';x.fillText('CHOCO',w/2+.7,h/2+.7);x.fillStyle='rgba(255,220,180,.4)';x.fillText('CHOCO',w/2-.4,h/2-.4);
+  x.restore();return c;
+})();
+
+/* ---------- ゲーム状態 ---------- */
+const S={stage:0,win:false,won:false,g:null,c:null,n:null,f:0,drag:false,anim:null,eaten:new Set(),parts:[],last:0,lt:0,slide:0,busy:0,tm:0};
+function bar(){
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    if(S.eaten.has(r*COLS+c))continue;
+    ctx.save();ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=6;ctx.shadowOffsetY=3;
+    ctx.drawImage(BLK,M+GAP+c*(BW+GAP),M+GAP+r*(BH+GAP),BW,BH);ctx.restore();
+  }
+}
+function ticket(){
+  ctx.save();ctx.translate(W/2,H/2);ctx.rotate(-.07);
+  ctx.shadowColor='#ffd25a';ctx.shadowBlur=34;
+  const g=ctx.createLinearGradient(-135,-70,135,70);g.addColorStop(0,'#fff2a8');g.addColorStop(.5,'#f0b429');g.addColorStop(1,'#ffe27a');
+  ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(-140,-72,280,144,10);ctx.fill();
+  ctx.shadowBlur=0;ctx.strokeStyle='#8a5a00';ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(-130,-62,260,124,6);ctx.stroke();
+  ctx.fillStyle='#6b4200';ctx.textAlign='center';
+  ctx.font='900 30px "Hiragino Mincho ProN","Yu Mincho",serif';ctx.fillText('GOLDEN TICKET',0,-8);
+  ctx.font='900 24px "Hiragino Mincho ProN","Yu Mincho",serif';ctx.fillText('金のチケット',0,28);
+  ctx.font='700 11px serif';ctx.fillText('1 / 270,000,000',0,48);
+  ctx.restore();
+}
+function foilUnder(){ctx.drawImage(L.foil,0,0,W,H)}
+function barUnder(){bar();if(S.win)ticket()}
+function half(m,n,s){
+  const px=-n.y,py=n.x,Lg=2500;
+  ctx.beginPath();
+  ctx.moveTo(m.x+px*Lg,m.y+py*Lg);ctx.lineTo(m.x-px*Lg,m.y-py*Lg);
+  ctx.lineTo(m.x-px*Lg+n.x*s*Lg,m.y-py*Lg+n.y*s*Lg);ctx.lineTo(m.x+px*Lg+n.x*s*Lg,m.y+py*Lg+n.y*s*Lg);
+  ctx.closePath();ctx.clip();
+}
+function peel(img,under,foil){
+  under();
+  const g=S.g,c=S.c;
+  const d=g&&c?Math.hypot(c.x-g.x,c.y-g.y):0;
+  if(d<3){ctx.drawImage(img,0,0,W,H);S.n=null;S.f=0;return}
+  const n={x:(c.x-g.x)/d,y:(c.y-g.y)/d},m={x:(g.x+c.x)/2,y:(g.y+c.y)/2};
+  S.n=n;
+  const pr=RC.map(p=>p[0]*n.x+p[1]*n.y),mn=Math.min(...pr),mx=Math.max(...pr);
+  S.f=((m.x*n.x+m.y*n.y)-mn)/(mx-mn);
+  ctx.save();half(m,n,1);ctx.drawImage(img,0,0,W,H);ctx.restore();
+  const mn2=m.x*n.x+m.y*n.y;
+  ctx.save();half(m,n,1);
+  ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=20;ctx.shadowOffsetY=6;
+  ctx.transform(1-2*n.x*n.x,-2*n.x*n.y,-2*n.x*n.y,1-2*n.y*n.y,2*mn2*n.x,2*mn2*n.y);
+  ctx.save();half(m,n,-1);ctx.beginPath();ctx.rect(M,M,W-2*M,H-2*M);ctx.clip();
+  ctx.drawImage(img,0,0,W,H);
+  ctx.shadowColor='transparent';
+  ctx.fillStyle=foil?'rgba(255,255,255,.22)':'rgba(250,240,225,.82)';ctx.fillRect(0,0,W,H);
+  const sg=ctx.createLinearGradient(m.x,m.y,m.x-n.x*90,m.y-n.y*90);
+  sg.addColorStop(0,'rgba(0,0,0,.38)');sg.addColorStop(.25,'rgba(255,255,255,.35)');sg.addColorStop(1,'rgba(0,0,0,.05)');
+  ctx.fillStyle=sg;ctx.fillRect(0,0,W,H);
+  ctx.restore();ctx.restore();
+}
+function frame(t){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.1,(t-S.tm)/1000||0);S.tm=t;
+  if(S.slide>.002)S.slide*=.84;else S.slide=0;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  ctx.setTransform(dpr,0,0,dpr,0,S.slide*H*dpr);
+  const st=S.stage;
+  if(st===0)peel(L.paper,foilUnder,false);
+  else if(st===1)peel(L.foil,barUnder,true);
+  else barUnder();
+  if(S.anim&&S.n){
+    if(S.anim==='out'){S.c.x+=S.n.x*20;S.c.y+=S.n.y*20;if(S.f>.93)done()}
+    else{S.c.x+=(S.g.x-S.c.x)*.25;S.c.y+=(S.g.y-S.c.y)*.25;if(Math.hypot(S.c.x-S.g.x,S.c.y-S.g.y)<2){S.g=S.c=null;S.anim=null}}
+  }else if(S.anim&&!S.g){S.anim=null}
+  for(const p of S.parts){p.x+=p.vx;p.y+=p.vy;p.vy+=.16;p.r+=p.vr;
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.r);ctx.fillStyle=p.col;ctx.fillRect(-p.sz,-p.sz/2,p.sz*2,p.sz);ctx.restore()}
+  S.parts=S.parts.filter(p=>p.y<H+20);
+}
+requestAnimationFrame(frame);
+
+/* ---------- 進行 ---------- */
+function nextBar(){
+  Object.assign(S,{stage:0,win:Math.random()*ODDS<1,won:false,g:null,c:null,n:null,f:0,drag:false,anim:null,busy:0,slide:1});
+  S.eaten.clear();ui();
+}
+function done(){
+  S.g=S.c=null;S.anim=null;S.drag=false;hush();rip();
+  if(navigator.vibrate)navigator.vibrate(30);
+  S.stage++;
+  if(S.stage>=2){
+    SV.mine++;
+    if(S.win){SV.wins++;S.won=true;save();celebrate('🎫 金のチケットだ！<br>2億7000万分の1を引き当てました。<br><span style="font-size:13px;color:#f6e9d8">'+SV.mine.toLocaleString('ja-JP')+'本目で出ました。タップして続ける</span>')}
+    else save();
+  }
+  ui();
+}
+function celebrate(html){
+  audio();fanfare();save();
+  for(let i=0;i<200;i++)S.parts.push({x:W/2,y:H/2,vx:rnd(-6,6),vy:rnd(-11,-2),vr:rnd(-.3,.3),r:0,sz:4,col:['#ffd25a','#fff2a8','#ff5a47','#fff'][i%4]});
+  const w=$('#win');w.innerHTML=html;w.style.display='block';
+}
+$('#win').onclick=()=>{$('#win').style.display='none';if(S.won)nextBar()};
+
+function crumbs(j){
+  const x=M+GAP+(j%COLS)*(BW+GAP)+BW/2,y=M+GAP+((j/COLS)|0)*(BH+GAP)+BH/2;
+  for(let q=0;q<9;q++)S.parts.push({x,y,vx:rnd(-3,3),vy:rnd(-4,0),vr:rnd(-.4,.4),r:0,sz:rnd(1.5,4),col:['#5b3018','#7a4528','#3a1c0e'][q%3]});
+}
+function eat(i){
+  S.eaten.add(i);crumbs(i);snap();ui();
+  if(S.eaten.size>=15&&!S.busy){S.busy=1;setTimeout(nextBar,350)}
+}
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}};
+cv.addEventListener('pointerdown',e=>{
+  audio();if(ac.state==='suspended')ac.resume();
+  if(S.slide>.05||S.busy)return;
+  const p=pos(e);
+  if(S.won)return;
+  if(S.stage>=2){
+    const c=Math.floor((p.x-M-GAP/2)/(BW+GAP)),r=Math.floor((p.y-M-GAP/2)/(BH+GAP)),i=r*COLS+c;
+    if(c>=0&&c<COLS&&r>=0&&r<ROWS&&!S.eaten.has(i))eat(i);
+    return;
+  }
+  const de=Math.min(p.x-M,W-M-p.x,p.y-M,H-M-p.y);
+  if(de>90)return
+  S.g=p;S.c={x:p.x,y:p.y};S.drag=true;S.anim=null;S.last=p;S.lt=e.timeStamp;
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove',e=>{
+  if(!S.drag)return;
+  const p=pos(e),dt=Math.max(1,e.timeStamp-S.lt),v=Math.hypot(p.x-S.last.x,p.y-S.last.y)/dt;
+  S.c=p;S.last=p;S.lt=e.timeStamp;
+  rustle(v,S.stage===1);
+  if(S.f>.93)done();
+});
+const up=()=>{if(!S.drag)return;S.drag=false;hush();S.anim=S.f>.4?'out':'back'};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+
+/* ---------- X投稿 ---------- */
+$('#share').onclick=()=>{
+  const t='🎫 金のチケットを引け\n🍫 '+SV.mine.toLocaleString('ja-JP')+'本開封して、金のチケット '+SV.wins+'枚\n(確率 1 / 270,000,000)\n#金のチケットを引け';
+  window.open('https://twitter.com/intent/tweet?text='+encodeURIComponent(t)+'&url='+encodeURIComponent(location.href.split('?')[0]),'_blank');
+};
+
+nextBar();S.slide=0;ui();
+</script>
+</body>
+</html>
